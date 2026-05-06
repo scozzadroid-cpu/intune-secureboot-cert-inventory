@@ -1,153 +1,155 @@
-# Intune – Secure Boot Certificate Inventory (KB5025885)
+# Intune - Secure Boot Certificate Inventory (KB5025885)
 
-Pacchetto di Intune Remediations per fare l'inventario centralizzato dello stato del rollout certificati Secure Boot 2023 su flotte Windows 11 gestite via Intune.
+Intune Remediations package for centralized inventory of the Secure Boot 2023 certificate rollout status across Windows 11 fleets managed via Intune.
 
----
-
-## Contesto
-
-Microsoft sta rilasciando un aggiornamento della catena di certificati Secure Boot (KB5025885) che sostituisce la CA 2011 con la CA 2023. Il rollout avviene in più fasi tramite Windows Update e richiede due prerequisiti:
-
-1. **Firmware OEM aggiornato** con la KEK CA 2023 già presente – senza questa il sistema operativo non riesce a scrivere il certificato nel DB UEFI e genera l'Event ID 1795
-2. **Policy Intune abilitata** tramite Settings Catalog per fare opt-in al rollout
+> Italian documentation available in [README_IT.md](README_IT.md)
 
 ---
 
-## Script inclusi
+## Background
 
-| File | Scopo |
+Microsoft is rolling out a Secure Boot certificate chain update (KB5025885) replacing the 2011 CA with the 2023 CA. The rollout happens in stages via Windows Update and requires two prerequisites:
+
+1. **Updated OEM firmware** with the KEK CA 2023 already present - without this the OS cannot write the certificate to the UEFI DB and generates Event ID 1795
+2. **Intune policy enabled** via Settings Catalog to opt in to the rollout
+
+---
+
+## Included scripts
+
+| File | Purpose |
 |---|---|
-| `Detect-SecureBootCertInventory.ps1` | Raccoglie l'inventario e lo invia a Intune come output JSON |
-| `Remediate-SecureBootCertInventory.ps1` | No-op intenzionale – modalità solo monitoraggio |
+| `Detect-SecureBootCertInventory.ps1` | Collects inventory and sends it to Intune as JSON output |
+| `Remediate-SecureBootCertInventory.ps1` | Intentional no-op - monitoring mode only |
 
 ---
 
-## Dati raccolti per device
+## Data collected per device
 
-| Campo | Descrizione |
+| Field | Description |
 |---|---|
-| `host` | Nome computer |
-| `oem` | Produttore OEM |
-| `model` | Modello |
-| `bios` | Data firmware (yyyyMMdd) |
-| `build` | Build Windows |
-| `sb` | Secure Boot attivo (true/false) |
-| `tpm` | Versione TPM |
-| `avUpd` | Valore hex AvailableUpdates (KB5025885 tracker) |
-| `bl` | Stato BitLocker su C: |
-| `rk` | Recovery key presente (present/missing) |
-| `ev1795` | Occorrenze Event ID 1795 negli ultimi 30 giorni |
-| `issues` | Elenco problemi rilevati separati da virgola |
+| `host` | Computer name |
+| `oem` | OEM manufacturer |
+| `model` | Device model |
+| `bios` | Firmware date (yyyyMMdd) |
+| `build` | Windows build number |
+| `sb` | Secure Boot enabled (true/false) |
+| `tpm` | TPM version |
+| `avUpd` | AvailableUpdates hex value (KB5025885 stage tracker) |
+| `bl` | BitLocker status on C: |
+| `rk` | Recovery key present (present/missing) |
+| `ev1795` | Event ID 1795 occurrences in the last 30 days |
+| `issues` | Comma-separated list of detected issues |
 
-### Valori del campo `issues`
+### `issues` field values
 
-| Codice | Significato |
+| Code | Meaning |
 |---|---|
-| `SB_DISABLED` | Secure Boot disabilitato – prerequisito bloccante |
-| `NO_TPM` | TPM non rilevato |
-| `NO_AVUPD_KEY` | Chiave registry AvailableUpdates assente – firmware troppo vecchio o WU mai contattato |
-| `EVT1795_OEM_KEK` | OEM KEK CA 2023 mancante nel firmware – il cert update è bloccato |
-| `BL_NOKEY` | Nessuna recovery key trovata su C: |
+| `SB_DISABLED` | Secure Boot disabled - blocking prerequisite |
+| `NO_TPM` | TPM not detected |
+| `NO_AVUPD_KEY` | AvailableUpdates registry key missing - firmware too old or WU never contacted |
+| `EVT1795_OEM_KEK` | OEM KEK CA 2023 missing from firmware - cert update is blocked |
+| `BL_NOKEY` | No recovery key found on C: |
 
 ---
 
-## Deploy in Intune
+## Intune deployment
 
-### 1. Crea il pacchetto Remediations
+### 1. Create the Remediations package
 
-Vai su `Devices > Manage devices > Scripts and remediations > Create script package`
+Go to `Devices > Manage devices > Scripts and remediations > Create script package`
 
-| Impostazione | Valore |
+| Setting | Value |
 |---|---|
 | Detection script | `Detect-SecureBootCertInventory.ps1` |
 | Remediation script | `Remediate-SecureBootCertInventory.ps1` |
 | Run as | SYSTEM |
-| 64-bit PowerShell | **Yes** (obbligatorio) |
+| 64-bit PowerShell | **Yes** (required) |
 | Enforce script signature | No |
 | Schedule | Every 1 day |
 
-### 2. Leggere l'output per device
+### 2. Reading per-device output
 
-Dopo il primo ciclo: `Device Status > [nome device] > Pre-remediation detection output`
+After the first run: `Device Status > [device name] > Pre-remediation detection output`
 
-Per l'export completo della flotta: pulsante **Export** nella colonna Device Status – genera un CSV con tutti i campi incluso il JSON di output.
+For full fleet export use the **Export** button in Device Status - produces a CSV with all fields including the JSON output string.
 
 ---
 
-## Policy Settings Catalog (prerequisito per il rollout automatico)
+## Settings Catalog policy
 
-Vai su `Devices > Configuration > Create > New Policy > Windows 10 and later > Settings Catalog`
+Go to `Devices > Configuration > Create > New Policy > Windows 10 and later > Settings Catalog`
 
-Categoria **Secure Boot**, aggiungi queste due voci:
+Category **Secure Boot**, add these two entries:
 
 ### Enable Secure Boot Certificate Updates
 `Enabled`
 
-Sblocca il meccanismo di scrittura. Senza questa impostazione Windows Update non tenta mai di aggiornare i certificati nel DB UEFI, indipendentemente dallo stato del firmware.
+Unlocks the write mechanism. Without this setting Windows Update never attempts to update the certificates in the UEFI DB, regardless of firmware state.
 
 ### Configure Microsoft Update Managed Opt In
-`Enabled` – valore `0x5944`
+`Enabled` - value `0x5944`
 
-Fa opt-in esplicito al rollout Microsoft. Il valore `0x5944` è quello documentato nella KB5025885. Qualsiasi valore diverso da zero è tecnicamente sufficiente, ma usare quello documentato è la scelta corretta.
+Explicitly opts the device into the Microsoft rollout. The value `0x5944` is the one documented in KB5025885. Any non-zero value is technically sufficient, but using the documented one is the correct choice.
 
-> Le due policy devono essere presenti entrambe. La prima senza la seconda lascia il device in attesa dell'opt-in e il rollout non parte.
+> Both policies must be present. The first without the second leaves the device waiting for opt-in and the rollout never starts.
 
 ---
 
-## Prerequisito firmware OEM
+## OEM firmware prerequisite
 
-Il firmware deve contenere la **KEK CA 2023** prima che Windows Update possa scrivere qualsiasi cosa nel DB UEFI. Senza aggiornamento firmware, anche con la policy attiva, il processo si blocca con Event ID 1795.
+The firmware must contain the **KEK CA 2023** before Windows Update can write anything to the UEFI DB. Without a firmware update, even with the policy active, the process stalls with Event ID 1795.
 
-| OEM | Strumento consigliato |
+| OEM | Recommended tool |
 |---|---|
 | Lenovo | Lenovo Commercial Vantage (Win32 app via Intune) |
 | Dell | Dell Command Update Universal |
 | HP | HP Image Assistant via HPCMSL |
 
-Se `ev1795 > 0` nell'output, il firmware non è ancora aggiornato – priorità massima prima di qualsiasi altra azione.
+If `ev1795 > 0` in the output, firmware update takes priority over everything else.
 
 ---
 
-## Strategia di rollout consigliata
+## Recommended rollout strategy
 
 ```
-1. Deploy Remediations (inventario)
+1. Deploy Remediations (inventory)
          |
          v
-2. Analisi output: separa device con ev1795 > 0
+2. Analyze output - split devices by ev1795
          |
     _____|______
     |           |
 ev1795=0    ev1795>0
     |           |
     v           v
-3. Deploy    Aggiorna
-   policy    firmware OEM
-   Settings  (gruppo Intune
-   Catalog   dedicato)
+3. Deploy    Update OEM
+   Settings  firmware
+   Catalog   (dedicated
+   policy    Intune group)
     |           |
     |           v
-    |       Ri-verifica
+    |       Re-check
     |       ev1795=0
     |___________|
          |
          v
-4. Verifica avUpd != 0x0000
-   su tutta la flotta
+4. Verify avUpd != 0x0000
+   across the full fleet
          |
          v
-5. (Fase successiva)
-   Valutare revoca CA 2011
-   solo dopo validazione
-   boot media aggiornati
+5. (Next phase)
+   Evaluate CA 2011 revocation
+   only after validating all
+   boot media are updated
 ```
 
-> **Non revocare la CA 2011** (AvailableUpdates bit 0x80) finché tutti i boot media di emergenza, USB di recovery e immagini WinPE non sono aggiornati alla CA 2023. I device non booterebbero piu da supporto esterno vecchio.
+> **Do not revoke CA 2011** (AvailableUpdates bit 0x80) until all emergency boot media, recovery USBs and WinPE images have been updated to CA 2023.
 
 ---
 
-## Riferimenti
+## References
 
-- [KB5025885 – How to manage the Windows Boot Manager revocations](https://support.microsoft.com/kb/5025885)
+- [KB5025885 - How to manage the Windows Boot Manager revocations](https://support.microsoft.com/kb/5025885)
 - [Monitoring Secure Boot certificate status with Intune remediations](https://aka.ms/SecureBootRemediation)
 - [Intune Remediations documentation](https://learn.microsoft.com/intune/device-management/tools/deploy-remediations)
